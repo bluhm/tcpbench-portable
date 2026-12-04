@@ -1,6 +1,7 @@
 Revision history for port from OpenBSD tcpbench to GNU/Linux.
 
-3.04
+3.04 2026-12-04
+  * Allow to override pkg-config and strip for cross builds.
 
 3.03 2026-10-23
   * Update to OpenBSD tcpbench.c revision 1.80.
