@@ -5,7 +5,7 @@ DPADD=		${LIBM} ${LIBEVENT} ${LIBTLS} ${LIBCRYPTO}
 BINDIR?=	/usr/local/bin
 MANDIR?=	/usr/local/man/man
 
-VERSION=	3.04
+VERSION=	3.05
 CLEANFILES=	tcpbench-${VERSION}.tar.gz*
 
 .PHONY: dist tcpbench-${VERSION}.tar.gz
