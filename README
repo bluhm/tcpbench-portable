@@ -2,3 +2,7 @@ Port OpenBSD tcpbench to GNU/Linux and possibly other systems.  Keep
 the differences to upstream small.  Use libbsd to provide features
 missing in GNU glibc.  Use #ifdef __OpenBSD__ to disable things
 that cannot be easily done with Linux kernel.
+
+TLS support via libtls is optional on Linux: 'make TLS=no' builds
+without it, 'make TLS=yes' is the default and requires the libtls,
+libssl and libcrypto libraries to be installed.
