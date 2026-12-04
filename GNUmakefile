@@ -1,9 +1,11 @@
+PKG_CONFIG ?= pkg-config
+STRIP ?= strip
 CFLAGS+=	-D_DEFAULT_SOURCE -D_GNU_SOURCE -Wall \
-		$(shell pkg-config --cflags libbsd-overlay) \
-		$(shell pkg-config --cflags libtls libssl libcrypto)
+		$(shell $(PKG_CONFIG) --cflags libbsd-overlay) \
+		$(shell $(PKG_CONFIG) --cflags libtls libssl libcrypto)
 LDFLAGS+=	-levent -lm \
-		$(shell pkg-config --libs libbsd-overlay) \
-		$(shell pkg-config --libs libtls libssl libcrypto)
+		$(shell $(PKG_CONFIG) --libs libbsd-overlay) \
+		$(shell $(PKG_CONFIG) --libs libtls libssl libcrypto)
 BINDIR?=        /usr/local/bin
 MANDIR?=        /usr/local/man/man
 
@@ -17,7 +19,8 @@ clean:
 	rm -f tcpbench tcpbench.o out *.crt *.key *.req *.srl
 
 install:
-	install -c -m 555 -s tcpbench -D -t ${DESTDIR}${BINDIR}
+	install -c -m 555 tcpbench -D -t ${DESTDIR}${BINDIR}
+	$(STRIP) ${DESTDIR}${BINDIR}/tcpbench
 	install -c -m 444 tcpbench.1 -D -t ${DESTDIR}${MANDIR}1
 
 .PHONY: test test-localhost test-localhost6 test-tls test-ciphers
