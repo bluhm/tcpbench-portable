@@ -1,11 +1,23 @@
 PKG_CONFIG ?= pkg-config
 STRIP ?= strip
+TLS?=		yes
+
 CFLAGS+=	-D_DEFAULT_SOURCE -D_GNU_SOURCE -Wall \
-		$(shell $(PKG_CONFIG) --cflags libbsd-overlay) \
-		$(shell $(PKG_CONFIG) --cflags libtls libssl libcrypto)
+		$(shell $(PKG_CONFIG) --cflags libbsd-overlay)
 LDFLAGS+=	-levent -lm \
-		$(shell $(PKG_CONFIG) --libs libbsd-overlay) \
-		$(shell $(PKG_CONFIG) --libs libtls libssl libcrypto)
+		$(shell $(PKG_CONFIG) --libs libbsd-overlay)
+
+ifeq ($(TLS),yes)
+CFLAGS+=	$(shell $(PKG_CONFIG) --cflags libtls libssl libcrypto)
+LDFLAGS+=	$(shell $(PKG_CONFIG) --libs libtls libssl libcrypto)
+TLS_TESTS=	test-tls test-ciphers
+else ifeq ($(TLS),no)
+CPPFLAGS+=	-DNO_TLS
+TLS_TESTS=
+else
+$(error TLS must be set to yes or no)
+endif
+
 BINDIR?=        /usr/local/bin
 MANDIR?=        /usr/local/man/man
 
@@ -25,7 +37,7 @@ install:
 
 .PHONY: test test-localhost test-localhost6 test-tls test-ciphers
 .NOTPARALLEL: test test-localhost test-localhost6 test-tls test-ciphers
-test: test-localhost test-localhost6 test-tls test-ciphers
+test: test-localhost test-localhost6 $(TLS_TESTS)
 
 test-localhost:
 	@echo -e '\n==== $@ ===='
@@ -45,6 +57,7 @@ test-localhost6:
 	    true
 	grep '^Conn:' out
 
+ifeq ($(TLS),yes)
 test-tls: server.crt
 	@echo '\n==== $@ ===='
 	./tcpbench -c -C server.crt -K server.key -s -4 >out & \
@@ -64,6 +77,10 @@ test-ciphers: server.crt
 	    -c -t2 127.0.0.1 || exit 1; \
 	    true
 	grep '^Conn:' out
+else
+test-tls test-ciphers:
+	@echo 'Skipping $@: build with TLS=yes to enable TLS tests'
+endif
 
 ca.crt:
 	openssl req -batch -new \

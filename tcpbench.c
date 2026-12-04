@@ -47,7 +47,17 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <math.h>
+#ifndef NO_TLS
 #include <tls.h>
+#endif
+
+#ifndef NO_TLS
+#define TLS_USAGE_FLAGS	"c"
+#define TLS_USAGE_FILES	" [-C certfile -K keyfile]"
+#else
+#define TLS_USAGE_FLAGS	""
+#define TLS_USAGE_FILES	""
+#endif
 
 #define DEFAULT_PORT "12345"
 #define DEFAULT_STATS_INTERVAL 1000 /* ms */
@@ -71,7 +81,9 @@ struct {
 	char	**kvars;	/* Kvm enabled vars */
 	char	 *dummybuf;	/* IO buffer */
 	size_t	  dummybuf_len;	/* IO buffer len */
+#ifndef NO_TLS
 	struct tls_config *tls_cfg;
+#endif
 } tcpbench, *ptb;
 
 struct tcpservsock {
@@ -93,12 +105,16 @@ struct statctx {
 	struct tcpservsock *tcp_ts;
 	/* UDP only */
 	u_long udp_slice_pkts;
+#ifndef NO_TLS
 	/* TLS context */
 	struct tls *tls;
+#endif
 };
 
+#ifndef NO_TLS
 char *tls_ciphers;
 char *tls_protocols;
+#endif
 struct statctx *udp_sc; /* singleton */
 
 static void	signal_handler(int, short, void *);
@@ -114,7 +130,9 @@ static void	tcp_stats_display(unsigned long long, long double, float,
     struct statctx *, struct tcp_info *);
 static void	tcp_process_slice(int, short, void *);
 static void	tcp_server_handle_sc(int, short, void *);
+#ifndef NO_TLS
 static int	timeout_tls(int, struct tls *, int (*)(struct tls *));
+#endif
 static void	tcp_server_accept(int, short, void *);
 static void	server_init(struct addrinfo *);
 static void	client_handle_sc(int, short, void *);
@@ -127,7 +145,9 @@ static int	map_tos(char *, int *);
 #endif
 static void	quit(int, short, void *);
 static void	wrapup(int);
+#ifndef NO_TLS
 static int	process_tls_opt(char *);
+#endif
 
 /*
  * We account the mainstats here, that is the stats
@@ -220,10 +240,12 @@ usage(void)
 {
 	fprintf(stderr,
 	    "usage: tcpbench -l\n"
-	    "       tcpbench [-46cDRUuv] [-B buf] [-b sourceaddr] [-k kvars] [-n connections]\n"
+	    "       tcpbench [-46" TLS_USAGE_FLAGS "DRUuv] [-B buf]"
+	    " [-b sourceaddr] [-k kvars] [-n connections]\n"
 	    "                [-p port] [-r interval] [-S space] [-T keyword] [-t secs]\n"
 	    "                [-V rtable] hostname\n"
-	    "       tcpbench -s [-46cDUuv] [-B buf] [-C certfile -K keyfile] [-k kvars]\n"
+	    "       tcpbench -s [-46" TLS_USAGE_FLAGS "DUuv] [-B buf]"
+	    TLS_USAGE_FILES " [-k kvars]\n"
 	    "                [-p port] [-r interval] [-S space] [-T keyword] [-V rtable]\n"
 	    "                [hostname]\n");
 	exit(1);
@@ -637,13 +659,17 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 	struct statctx *sc = v_sc;
 	ssize_t n;
 
+#ifndef NO_TLS
 	if (sc->tls)
 		n = tls_read(sc->tls, sc->buf, sc->buflen);
 	else
+#endif
 		n = read(sc->fd, sc->buf, sc->buflen);
 	if (n == -1) {
+#ifndef NO_TLS
 		if (sc->tls)
 			err(1, "tls_read: %s", tls_error(sc->tls));
+#endif
 		if (errno != EINTR && errno != EWOULDBLOCK)
 			warn("fd %d read error", sc->fd);
 		return;
@@ -673,6 +699,7 @@ tcp_server_handle_sc(int fd, short event, void *v_sc)
 	mainstats.total_bytes += n;
 }
 
+#ifndef NO_TLS
 static int
 timeout_tls(int s, struct tls *tls_ctx, int (*func)(struct tls *))
 {
@@ -699,6 +726,7 @@ timeout_tls(int s, struct tls *tls_ctx, int (*func)(struct tls *))
 
 	return ret;
 }
+#endif
 
 static void
 tcp_server_accept(int fd, short event, void *arg)
@@ -709,6 +737,7 @@ tcp_server_accept(int fd, short event, void *arg)
 	struct sockaddr_storage ss;
 	socklen_t sslen;
 	char tmp[NI_MAXHOST + 2 + NI_MAXSERV];
+#ifndef NO_TLS
 	static struct tls *tls = NULL;
 
 	if (ptb->tls_cfg && tls == NULL) {
@@ -718,6 +747,7 @@ tcp_server_accept(int fd, short event, void *arg)
 		if (tls_configure(tls, ptb->tls_cfg) == -1)
 			errx(1, "tls_configure: %s", tls_error(tls));
 	}
+#endif
 
 	sslen = sizeof(ss);
 
@@ -758,8 +788,10 @@ tcp_server_accept(int fd, short event, void *arg)
 	sc->tcp_ts = ts;
 	sc->fd = sock;
 	stats_prepare(sc);
+#ifndef NO_TLS
 	if (tls && tls_accept_socket(tls, &sc->tls, sc->fd) == -1)
 		err(1, "tls_accept_socket: %s", tls_error(tls));
+#endif
 
 	event_set(&sc->ev, sc->fd, EV_READ | EV_PERSIST,
 	    tcp_server_handle_sc, sc);
@@ -882,13 +914,17 @@ client_handle_sc(int fd, short event, void *v_sc)
 	if (ptb->Rflag)
 		blen = arc4random_uniform(blen) + 1;
 
+#ifndef NO_TLS
 	if (sc->tls)
 		n = tls_write(sc->tls, sc->buf, blen);
 	else
+#endif
 		n = write(sc->fd, sc->buf, blen);
 	if (n == -1) {
+#ifndef NO_TLS
 		if (sc->tls)
 			warn("tls_write: %s", tls_error(sc->tls));
+#endif
 		if (errno == EINTR || errno == EWOULDBLOCK ||
 		    (UDP_MODE && errno == ENOBUFS))
 			return;
@@ -988,6 +1024,7 @@ client_init(struct addrinfo *aitop, int nconn, struct addrinfo *aib)
 
 		sc->fd = sock;
 
+#ifndef NO_TLS
 		if (ptb->tls_cfg) {
 			sc->tls = tls_client();
 			if (sc->tls == NULL)
@@ -1009,6 +1046,7 @@ client_init(struct addrinfo *aitop, int nconn, struct addrinfo *aib)
 				errx(1, "tls handshake failed (%s)", errstr);
 			}
 		}
+#endif
 
 		stats_prepare(sc);
 
@@ -1109,6 +1147,7 @@ wrapup(int err)
 		exit(err);
 }
 
+#ifndef NO_TLS
 static int
 process_tls_opt(char *s)
 {
@@ -1141,6 +1180,7 @@ process_tls_opt(char *s)
 	}
 	return 0;
 }
+#endif
 
 int
 main(int argc, char **argv)
@@ -1164,9 +1204,11 @@ main(int argc, char **argv)
 	struct event ev_sigint, ev_sigterm, ev_sighup, ev_progtimer;
 #endif
 	struct sockaddr_un sock_un;
+#ifndef NO_TLS
 	char *crtfile = NULL, *keyfile = NULL;
 	uint8_t *crt = NULL, *key = NULL;
 	size_t key_size, crt_size;
+#endif
 
 	/* Init world */
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1177,7 +1219,9 @@ main(int argc, char **argv)
 	ptb->kvars = NULL;
 	ptb->rflag = DEFAULT_STATS_INTERVAL;
 	ptb->Tflag = -1;
+#ifndef NO_TLS
 	ptb->tls_cfg = NULL;
+#endif
 	nconn = 1;
 	aib = NULL;
 	secs = 0;
@@ -1195,11 +1239,21 @@ main(int argc, char **argv)
 			srcbind = optarg;
 			break;
 		case 'c':
+#ifndef NO_TLS
 			usetls = 1;
 			break;
+#else
+			warnx("TLS is not supported");
+			usage();
+#endif
 		case 'C':
+#ifndef NO_TLS
 			crtfile = optarg;
 			break;
+#else
+			warnx("TLS is not supported");
+			usage();
+#endif
 		case 'D':
 			ptb->Dflag = 1;
 			break;
@@ -1213,8 +1267,13 @@ main(int argc, char **argv)
 			free(tmp);
 			break;
 		case 'K':
+#ifndef NO_TLS
 			keyfile = optarg;
 			break;
+#else
+			warnx("TLS is not supported");
+			usage();
+#endif
 		case 'R':
 			ptb->Rflag = 1;
 			break;
@@ -1272,8 +1331,10 @@ main(int argc, char **argv)
 			ptb->Uflag = 1;
 			break;
 		case 'T':
+#ifndef NO_TLS
 			if (process_tls_opt(optarg))
 				break;
+#endif
 #ifdef __OpenBSD__
 			if (map_tos(optarg, &ptb->Tflag))
 				break;
@@ -1311,6 +1372,7 @@ main(int argc, char **argv)
 	    (UDP_MODE && (ptb->kvars || nconn != 1 || usetls)))
 		usage();
 
+#ifndef NO_TLS
 	if (ptb->sflag && usetls && (crtfile == NULL || keyfile == NULL))
 		usage();
 
@@ -1320,6 +1382,7 @@ main(int argc, char **argv)
 		if ((key = tls_load_file(keyfile, &key_size, NULL)) == NULL)
 			err(1, "tls_load_file");
 	}
+#endif
 
 	if (!ptb->sflag || ptb->Uflag)
 		mainstats.host = host = argv[0];
@@ -1407,6 +1470,7 @@ main(int argc, char **argv)
 		err(1, "pledge");
 #endif
 
+#ifndef NO_TLS
 	if (usetls) {
 		uint32_t protocols = 0;
 
@@ -1433,6 +1497,7 @@ main(int argc, char **argv)
 		if (tls_config_set_ciphers(ptb->tls_cfg, tls_ciphers) == -1)
 			errx(1, "%s", tls_config_error(ptb->tls_cfg));
 	}
+#endif
 
 	/* Init world */
 	TAILQ_INIT(&sc_queue);
